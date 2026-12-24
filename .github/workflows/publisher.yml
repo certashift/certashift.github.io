@@ -1,0 +1,91 @@
+name: CertaShift Pages publisher
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publisher-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Website and linked work item
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - name: Read canonical reviewed main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: AmirHosseinAlikhahMishamandani/certashift
+          ref: refs/heads/main
+          path: canonical
+          persist-credentials: false
+      - name: Validate linked open issue for PRs
+        working-directory: canonical
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/test_pr_ticket.py
+          python3 scripts/check_pr_ticket.py
+      - name: Validate website and examples
+        working-directory: canonical
+        run: |
+          python3 scripts/check_fixtures.py
+          python3 scripts/check_site.py
+          node --check website/assets/demo.js
+          node --test scripts/test_site_demo.cjs
+      - name: Stage only public site and record source revision
+        run: |
+          set -euo pipefail
+          test -z "$(find canonical/website -type l -print)"
+          mkdir public
+          cp -a canonical/website/. public/
+          cp canonical/LICENSE canonical/NOTICE public/
+          SOURCE_SHA=$(git -C canonical rev-parse HEAD)
+          export SOURCE_SHA
+          python3 -c 'import json, os; print(json.dumps({"source_repository":"AmirHosseinAlikhahMishamandani/certashift","source_commit":os.environ["SOURCE_SHA"],"publisher_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"]}, indent=2))' > public/source.json
+          cat public/source.json
+      - name: Upload validated website artifact (main only)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: public
+  gate:
+    name: CI gate
+    if: ${{ always() }}
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Require successful validation
+        env:
+          RESULT: ${{ needs.validate.result }}
+        run: test "$RESULT" = success
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    name: Deploy branded site
+    needs: [validate, gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy reviewed artifact
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
