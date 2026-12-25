@@ -12,6 +12,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CANONICAL_REPOSITORY: certashift/certashift
+
 concurrency:
   group: publisher-${{ github.ref }}
   cancel-in-progress: false
@@ -28,7 +31,7 @@ jobs:
       - name: Read canonical reviewed main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: AmirHosseinAlikhahMishamandani/certashift
+          repository: ${{ env.CANONICAL_REPOSITORY }}
           ref: refs/heads/main
           path: canonical
           persist-credentials: false
@@ -55,7 +58,8 @@ jobs:
           cp canonical/LICENSE canonical/NOTICE public/
           SOURCE_SHA=$(git -C canonical rev-parse HEAD)
           export SOURCE_SHA
-          python3 -c 'import json, os; print(json.dumps({"source_repository":"AmirHosseinAlikhahMishamandani/certashift","source_commit":os.environ["SOURCE_SHA"],"publisher_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"]}, indent=2))' > public/source.json
+          python3 -c 'import json, os; print(json.dumps({"source_repository":os.environ["CANONICAL_REPOSITORY"],"source_commit":os.environ["SOURCE_SHA"],"publisher_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"]}, indent=2))' > public/source.json
+          python3 -c 'import json, os; m=json.load(open("public/source.json")); assert m == {"source_repository":"certashift/certashift","source_commit":os.environ["SOURCE_SHA"],"publisher_commit":os.environ["GITHUB_SHA"],"run_id":os.environ["GITHUB_RUN_ID"]}'
           cat public/source.json
       - name: Upload validated website artifact (main only)
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
